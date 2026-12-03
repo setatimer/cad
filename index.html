@@ -104,7 +104,7 @@ async function render(){
       if(!showing) pinInput.focus();
     };
     card.querySelector('[data-confirm]').onclick=()=>{
-      if(pinInput.value !== DELETE_PIN){ alert('Wrong PIN. Only 6883 can delete.'); pinInput.value=''; pinInput.focus(); return; }
+      if(pinInput.value !== DELETE_PIN){ alert('Wrong PIN.'); pinInput.value=''; pinInput.focus(); return; }
       if(!confirm('Delete ' + it.name + ' forever?')) return;
       const tx=db.transaction('files','readwrite'); tx.objectStore('files').delete(it.id); tx.oncomplete=()=>{ $('status').textContent='Deleted: '+it.name; render(); };
     };
