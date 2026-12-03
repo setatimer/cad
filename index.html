@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GLB Vault - Locked</title>
+<title>GLB Vault - PIN Delete</title>
 <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 <style>
 *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#eef1f6}
@@ -27,15 +27,16 @@ header{padding:22px 20px 0;max-width:1100px;margin:auto} h1{margin:0;font-size:3
 .search{display:flex;gap:10px;margin:16px 0}
 .search input{flex:1;padding:12px 14px;border-radius:999px;border:1px solid #2a3242;background:#171b24;color:#fff}
 small{color:#aab3c2}
-.locked{color:#ffd166;font-weight:700;font-size:12px;letter-spacing:.5px}
+.pinbox{margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.pinbox input{padding:10px 14px;border-radius:999px;border:1px solid #2a3242;background:#0b0d12;color:#fff;width:160px;text-align:center;font-size:16px;letter-spacing:4px}
 </style>
 </head>
 <body>
-<header><h1>GLB Vault 🔒</h1><p class="sub">Upload GLB / STL files. Once uploaded, they are LOCKED IN THE VAULT.</p><span class="badge">🔒 NO DELETE — PERMANENT</span></header>
+<header><h1>GLB Vault 🔒</h1><p class="sub">Upload GLB / STL files. They stay after refresh.</p><span class="badge"></span></header>
 <div class="wrap">
   <div class="drop" id="drop">
     <h2 style="margin:0 0 8px">Drop GLB / STL files here</h2>
-    <p style="color:#aab3c2;margin:0 0 16px">Or pick files from your computer. No server needed. Think before you upload — there is no delete.</p>
+    <p style="color:#aab3c2;margin:0 0 16px">Or pick files from your computer. No server needed.</p>
     <label class="btn" for="fileInput">Choose Files</label>
     <input type="file" id="fileInput" accept=".glb,.gltf,.stl" multiple>
     <div class="status" id="status"></div>
@@ -44,29 +45,26 @@ small{color:#aab3c2}
   <div class="search"><input id="search" placeholder="Search files..."><button class="btn secondary" id="exportBtn">Export All (Backup)</button></div>
   <div id="count" class="meta"></div>
   <div class="grid" id="grid"></div>
-  <p><small>Vault rule: Upload = locked forever in this browser. There is no delete button, no PIN, no remove option.</small></p>
+  <p><small>Vault rule: Only PIN 6883 can delete. Wrong PIN = no delete.</small></p>
 </div>
 <script>
+const DELETE_PIN = "6883";
 let db;
-const req = indexedDB.open('glb-vault-locked-v1', 1);
+const req = indexedDB.open('glb-vault-pin6883-v1', 1);
 req.onupgradeneeded = e => { const d=e.target.result; if(!d.objectStoreNames.contains('files')) d.createObjectStore('files',{keyPath:'id', autoIncrement:true}); };
 req.onsuccess = e => { db=e.target.result; render(); };
 req.onerror = () => alert('IndexedDB blocked. Allow site data for this page.');
-
 const $ = id => document.getElementById(id);
 const fmt = n => n>1048576 ? (n/1048576).toFixed(2)+' MB' : (n/1024).toFixed(1)+' KB';
-
 async function addFiles(list){
   for(const f of list){
     if(!/\.glb$|\.gltf$|\.stl$/i.test(f.name)) continue;
-    // Confirm lock-in
-    if(!confirm('LOCK THIS IN FOREVER?\n\n' + f.name + '\n\nOnce uploaded, NOBODY can delete it. Continue?')) continue;
     const buf = await f.arrayBuffer();
     await new Promise((res,rej)=>{
-      const tx=db.transaction('files','readwrite'); tx.objectStore('files').add({name:f.name, type:f.type||'model/gltf-binary', size:f.size, date:new Date().toISOString(), data:buf, locked:true});
+      const tx=db.transaction('files','readwrite'); tx.objectStore('files').add({name:f.name, type:f.type||'model/gltf-binary', size:f.size, date:new Date().toISOString(), data:buf});
       tx.oncomplete=res; tx.onerror=rej;
     });
-    $('status').textContent = '🔒 LOCKED IN: '+f.name+' — permanent, no delete.';
+    $('status').textContent = 'Saved: '+f.name+' — locked, delete needs PIN 6883.';
   }
   render();
 }
@@ -75,7 +73,6 @@ const drop=$('drop');
 ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')}));
 drop.addEventListener('drop', e=> addFiles(e.dataTransfer.files));
-
 async function getAll(){
   return new Promise((res,rej)=>{ const tx=db.transaction('files','readonly'); const r=tx.objectStore('files').getAll(); r.onsuccess=()=>res(r.result); r.onerror=rej; });
 }
@@ -85,9 +82,9 @@ async function render(){
   const q = $('search').value.toLowerCase();
   if(q) items = items.filter(x=>x.name.toLowerCase().includes(q));
   items.sort((a,b)=> b.id-a.id);
-  $('count').textContent = items.length + ' file(s) locked in this vault';
+  $('count').textContent = items.length + ' file(s) saved in this vault';
   const grid=$('grid'); grid.innerHTML='';
-  if(!items.length){ grid.innerHTML='<p style="color:#aab3c2">Vault is empty. Upload one above — it locks in forever.</p>'; return; }
+  if(!items.length){ grid.innerHTML='<p style="color:#aab3c2">No files yet. Upload one above.</p>'; return; }
   for(const it of items){
     const blob = new Blob([it.data], {type: it.type});
     const url = URL.createObjectURL(blob);
@@ -95,19 +92,33 @@ async function render(){
     const isGLB = /\.glb$|\.gltf$/i.test(it.name);
     card.innerHTML = `
       ${isGLB ? `<model-viewer src="${url}" camera-controls auto-rotate shadow-intensity="1"></model-viewer>` : `<div style="height:220px;display:grid;place-items:center;background:#0b0d12;font-size:48px">🧊</div>`}
-      <div class="body"><h3>${it.name}</h3><div class="meta">${fmt(it.size)} • ${new Date(it.date).toLocaleString()}</div><div class="locked" style="margin-top:6px">🔒 LOCKED — NO DELETE</div>
-      <div class="row"><button style="background:#4da3ff" data-act="download">Download</button><button style="background:#262d3b;color:#fff" data-act="copy">Copy Preview Link</button></div></div>`;
+      <div class="body"><h3>${it.name}</h3><div class="meta">${fmt(it.size)} • ${new Date(it.date).toLocaleString()}</div>
+      <div class="row"><button style="background:#4da3ff" data-act="download">Download</button><button style="background:#262d3b;color:#fff" data-act="copy">Copy Link</button><button style="background:#ff5a5a;color:#fff" data-act="delete">Delete</button></div>
+      <div class="pinbox" data-pinbox style="display:none"><input type="password" inputmode="numeric" maxlength="4" placeholder="Enter PIN"><button style="background:#ff5a5a;color:#fff;border:0;padding:10px 14px;border-radius:999px;font-weight:700;cursor:pointer" data-confirm>Confirm Delete</button></div></div>`;
     card.querySelector('[data-act="download"]').onclick=()=>{ const a=document.createElement('a'); a.href=url; a.download=it.name; a.click(); };
     card.querySelector('[data-act="copy"]').onclick=async()=>{ try{ await navigator.clipboard.writeText(url); alert('Preview link copied (works in this tab only)'); }catch(e){ prompt('Copy preview URL', url); } };
+    const pinBox = card.querySelector('[data-pinbox]');
+    const pinInput = card.querySelector('[data-pinbox] input');
+    card.querySelector('[data-act="delete"]').onclick=()=>{
+      const showing = pinBox.style.display !== 'none';
+      pinBox.style.display = showing ? 'none' : 'flex';
+      if(!showing) pinInput.focus();
+    };
+    card.querySelector('[data-confirm]').onclick=()=>{
+      if(pinInput.value !== DELETE_PIN){ alert('Wrong PIN. Only 6883 can delete.'); pinInput.value=''; pinInput.focus(); return; }
+      if(!confirm('Delete ' + it.name + ' forever?')) return;
+      const tx=db.transaction('files','readwrite'); tx.objectStore('files').delete(it.id); tx.oncomplete=()=>{ $('status').textContent='Deleted: '+it.name; render(); };
+    };
+    pinInput.addEventListener('keydown', e=>{ if(e.key==='Enter') card.querySelector('[data-confirm]').click(); });
     grid.appendChild(card);
   }
 }
 $('search').addEventListener('input', render);
 $('exportBtn').onclick=async()=>{
   const items=await getAll();
-  if(!items.length) return alert('Vault is empty');
+  if(!items.length) return alert('Nothing to export yet');
   for(const it of items){ const blob=new Blob([it.data]); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=it.name; a.click(); await new Promise(r=>setTimeout(r,400)); }
-  alert('Exported '+items.length+' locked files as backup.');
+  alert('Exported '+items.length+' files as backup.');
 };
 </script>
 </body>
