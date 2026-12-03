@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GLB Vault - Locked</title>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+<style>
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#eef1f6}
+header{padding:22px 20px 0;max-width:1100px;margin:auto} h1{margin:0;font-size:32px} p.sub{color:#aab3c2;margin:6px 0 0}
+.wrap{max-width:1100px;margin:auto;padding:20px}
+.badge{display:inline-block;background:#ffd166;color:#000;font-weight:800;font-size:12px;padding:5px 10px;border-radius:999px;margin-top:10px;letter-spacing:.5px}
+.drop{border:2px dashed #3a4356;border-radius:16px;padding:28px;text-align:center;background:#171b24}
+.drop.drag{background:#1e2a3d;border-color:#4da3ff}
+.drop input{display:none}
+.btn{background:#4da3ff;color:#000;border:0;padding:12px 18px;border-radius:999px;font-weight:700;cursor:pointer}
+.btn.secondary{background:#262d3b;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:20px}
+.card{background:#171b24;border:1px solid #2a3242;border-radius:16px;overflow:hidden}
+.card model-viewer{width:100%;height:220px;background:#0b0d12;display:block}
+.card .body{padding:14px}
+.card h3{margin:0 0 6px;font-size:16px;word-break:break-all}
+.meta{color:#aab3c2;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.row button{flex:1;padding:9px;border-radius:999px;border:0;cursor:pointer;font-weight:600}
+.status{margin-top:12px;color:#9be8a8;font-size:13px;min-height:18px}
+.search{display:flex;gap:10px;margin:16px 0}
+.search input{flex:1;padding:12px 14px;border-radius:999px;border:1px solid #2a3242;background:#171b24;color:#fff}
+small{color:#aab3c2}
+.locked{color:#ffd166;font-weight:700;font-size:12px;letter-spacing:.5px}
+</style>
+</head>
+<body>
+<header><h1>GLB Vault 🔒</h1><p class="sub">Upload GLB / STL files. Once uploaded, they are LOCKED IN THE VAULT.</p><span class="badge">🔒 NO DELETE — PERMANENT</span></header>
+<div class="wrap">
+  <div class="drop" id="drop">
+    <h2 style="margin:0 0 8px">Drop GLB / STL files here</h2>
+    <p style="color:#aab3c2;margin:0 0 16px">Or pick files from your computer. No server needed. Think before you upload — there is no delete.</p>
+    <label class="btn" for="fileInput">Choose Files</label>
+    <input type="file" id="fileInput" accept=".glb,.gltf,.stl" multiple>
+    <div class="status" id="status"></div>
+    <small>Storage: IndexedDB in this browser • Files stay after refresh, restart, and closing the tab.</small>
+  </div>
+  <div class="search"><input id="search" placeholder="Search files..."><button class="btn secondary" id="exportBtn">Export All (Backup)</button></div>
+  <div id="count" class="meta"></div>
+  <div class="grid" id="grid"></div>
+  <p><small>Vault rule: Upload = locked forever in this browser. There is no delete button, no PIN, no remove option.</small></p>
+</div>
+<script>
+let db;
+const req = indexedDB.open('glb-vault-locked-v1', 1);
+req.onupgradeneeded = e => { const d=e.target.result; if(!d.objectStoreNames.contains('files')) d.createObjectStore('files',{keyPath:'id', autoIncrement:true}); };
+req.onsuccess = e => { db=e.target.result; render(); };
+req.onerror = () => alert('IndexedDB blocked. Allow site data for this page.');
+
+const $ = id => document.getElementById(id);
+const fmt = n => n>1048576 ? (n/1048576).toFixed(2)+' MB' : (n/1024).toFixed(1)+' KB';
+
+async function addFiles(list){
+  for(const f of list){
+    if(!/\.glb$|\.gltf$|\.stl$/i.test(f.name)) continue;
+    // Confirm lock-in
+    if(!confirm('LOCK THIS IN FOREVER?\n\n' + f.name + '\n\nOnce uploaded, NOBODY can delete it. Continue?')) continue;
+    const buf = await f.arrayBuffer();
+    await new Promise((res,rej)=>{
+      const tx=db.transaction('files','readwrite'); tx.objectStore('files').add({name:f.name, type:f.type||'model/gltf-binary', size:f.size, date:new Date().toISOString(), data:buf, locked:true});
+      tx.oncomplete=res; tx.onerror=rej;
+    });
+    $('status').textContent = '🔒 LOCKED IN: '+f.name+' — permanent, no delete.';
+  }
+  render();
+}
+$('fileInput').addEventListener('change', e=>{ addFiles(e.target.files); e.target.value=''; });
+const drop=$('drop');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')}));
+drop.addEventListener('drop', e=> addFiles(e.dataTransfer.files));
+
+async function getAll(){
+  return new Promise((res,rej)=>{ const tx=db.transaction('files','readonly'); const r=tx.objectStore('files').getAll(); r.onsuccess=()=>res(r.result); r.onerror=rej; });
+}
+async function render(){
+  if(!db) return;
+  let items = await getAll();
+  const q = $('search').value.toLowerCase();
+  if(q) items = items.filter(x=>x.name.toLowerCase().includes(q));
+  items.sort((a,b)=> b.id-a.id);
+  $('count').textContent = items.length + ' file(s) locked in this vault';
+  const grid=$('grid'); grid.innerHTML='';
+  if(!items.length){ grid.innerHTML='<p style="color:#aab3c2">Vault is empty. Upload one above — it locks in forever.</p>'; return; }
+  for(const it of items){
+    const blob = new Blob([it.data], {type: it.type});
+    const url = URL.createObjectURL(blob);
+    const card=document.createElement('div'); card.className='card';
+    const isGLB = /\.glb$|\.gltf$/i.test(it.name);
+    card.innerHTML = `
+      ${isGLB ? `<model-viewer src="${url}" camera-controls auto-rotate shadow-intensity="1"></model-viewer>` : `<div style="height:220px;display:grid;place-items:center;background:#0b0d12;font-size:48px">🧊</div>`}
+      <div class="body"><h3>${it.name}</h3><div class="meta">${fmt(it.size)} • ${new Date(it.date).toLocaleString()}</div><div class="locked" style="margin-top:6px">🔒 LOCKED — NO DELETE</div>
+      <div class="row"><button style="background:#4da3ff" data-act="download">Download</button><button style="background:#262d3b;color:#fff" data-act="copy">Copy Preview Link</button></div></div>`;
+    card.querySelector('[data-act="download"]').onclick=()=>{ const a=document.createElement('a'); a.href=url; a.download=it.name; a.click(); };
+    card.querySelector('[data-act="copy"]').onclick=async()=>{ try{ await navigator.clipboard.writeText(url); alert('Preview link copied (works in this tab only)'); }catch(e){ prompt('Copy preview URL', url); } };
+    grid.appendChild(card);
+  }
+}
+$('search').addEventListener('input', render);
+$('exportBtn').onclick=async()=>{
+  const items=await getAll();
+  if(!items.length) return alert('Vault is empty');
+  for(const it of items){ const blob=new Blob([it.data]); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=it.name; a.click(); await new Promise(r=>setTimeout(r,400)); }
+  alert('Exported '+items.length+' locked files as backup.');
+};
+</script>
+</body>
+</html>
