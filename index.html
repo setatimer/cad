@@ -64,7 +64,7 @@ async function addFiles(list){
       const tx=db.transaction('files','readwrite'); tx.objectStore('files').add({name:f.name, type:f.type||'model/gltf-binary', size:f.size, date:new Date().toISOString(), data:buf});
       tx.oncomplete=res; tx.onerror=rej;
     });
-    $('status').textContent = 'Saved: '+f.name+' — locked, delete needs PIN 6883.';
+    $('status').textContent = 'Saved: '+f.name+' — .';
   }
   render();
 }
